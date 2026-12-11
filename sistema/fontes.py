@@ -129,8 +129,8 @@ class ScrapeCreators:
         for it in d.get("search_item_list") or d.get("aweme_list") or []:
             v = it.get("aweme_info", it)
             autor, st, video = v.get("author") or {}, v.get("statistics") or {}, v.get("video") or {}
-            if not v.get("aweme_id"):
-                continue
+            if not v.get("aweme_id") or v.get("is_ads") or v.get("is_ad"):
+                continue  # anúncio pago não é vídeo que viralizou
             saida.append({
                 "rede": "tiktok",
                 "id": v["aweme_id"],
@@ -262,7 +262,7 @@ class Apify:
         for v in itens:
             autor, meta = v.get("authorMeta") or {}, v.get("videoMeta") or {}
             data = _data(v.get("createTimeISO") or v.get("createTime"))
-            if not v.get("id") or (data and data < desde):
+            if not v.get("id") or v.get("isAd") or (data and data < desde):
                 continue
             saida.append({
                 "rede": "tiktok",

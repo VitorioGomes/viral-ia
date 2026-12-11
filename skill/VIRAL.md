@@ -105,10 +105,15 @@ Rode a **busca semanal** e siga "Como buscar" e "Como propor", abaixo. Ao termin
 | **Semanal** | `python sistema/buscar.py semanal` | Reels dos criadores de referência (14 dias) e TikTok das palavras (30 dias) | Uma vez por semana. Dá umas 15 a 20 propostas |
 | **Radar** | `python sistema/buscar.py radar` | Só o TikTok das palavras, dos últimos 7 dias | Nos outros dias, para pegar o que está subindo agora |
 
+**A busca leva alguns minutos.** A semanal pode levar de 3 a 6, e há trechos em que nada aparece
+por um tempo. Avise a pessoa antes de começar e rode em segundo plano se a sua ferramenta deixar.
+Não rode de novo achando que travou.
+
 A busca grava o ranking em `dados/buscas/DATA-MODO/ranking.md`. Leia esse arquivo inteiro.
 
 - **Instagram:** "Vezes" é quantas vezes o Reel passou a mediana do próprio criador nos últimos 30
-  dias. A partir de 3 vezes, o assunto puxou de verdade.
+  dias. O ranking traz tudo a partir de 1,5 vez. A partir de 3 vezes, o assunto puxou de
+  verdade. Entre 1,5 e 3, use só se o assunto for muito do nicho.
 - **TikTok:** "Vezes" é visualizações ÷ seguidores. Perfil pequeno com muita visualização quer
   dizer que o assunto puxou, e não o tamanho do perfil.
 
@@ -126,6 +131,14 @@ python sistema/transcrever.py ID ID ID
 
 O ID é o código que aparece no link: no Instagram, o que vem depois de `/reel/`; no TikTok, o
 número depois de `/video/`. Sem placa de vídeo, cada vídeo leva uns 20 segundos.
+
+**Vídeo quase sem fala** (só música, ou receita e tutorial com texto na tela) vem marcado na
+transcrição. Nesse caso:
+
+- abra os 4 quadros que ela indica e leia o texto e o que aparece na tela;
+- uma letra de música não é o roteiro do vídeo. Se a transcrição parecer letra, trate o vídeo como
+  sem fala, mesmo sem a marca;
+- na proposta, diga que o vídeo não tem fala e que a força dele está no visual e no texto na tela.
 
 ## Como propor
 

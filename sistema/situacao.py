@@ -32,7 +32,7 @@ def main():
         conta = {}
         for x in a:
             conta[x["status"]] = conta.get(x["status"], 0) + 1
-        print("Assuntos: " + ", ".join(f"{n} {s.lower()}" for s, n in conta.items()))
+        print("Assuntos: " + ", ".join(f"{n} {s.lower()}{'s' if n > 1 else ''}" for s, n in conta.items()))
     else:
         print("Assuntos: nenhum")
     u = ler_json(DADOS / "ultima-busca.json", None)

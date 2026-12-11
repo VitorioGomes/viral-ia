@@ -77,7 +77,7 @@ def instagram(rod: Rodizio, criadores: list[str]) -> tuple[list[dict], list[tupl
             if r["data"] >= desde and r["vezes"] >= VEZES_MINIMO:
                 destaques.append(r)
         resumo.append((c, len(reels), mediana, ""))
-        print(f"  @{c}: {len(reels)} Reels, média de {mil(mediana)} visualizações", flush=True)
+        print(f"  @{c}: {len(reels)} Reels, mediana de {mil(mediana)} visualizações", flush=True)
     return destaques, resumo
 
 
@@ -107,9 +107,11 @@ def descobrir(rod: Rodizio, f: dict) -> None:
     videos = tiktok(rod, f, 30)
     for palavra in f["palavras"].get("pt", []) + f["palavras"].get("en", []):
         try:
-            for v in rod.chamar("reels_palavra", palavra, 30):
+            achados = rod.chamar("reels_palavra", palavra, 30)
+            for v in achados:
                 v["palavra"] = palavra
                 videos.append(v)
+            print(f"  Instagram \"{palavra}\": {len(achados)} Reels", flush=True)
         except (ErroServico, SystemExit) as e:
             print(f"  Instagram \"{palavra}\": {e}", flush=True)
             break
@@ -123,11 +125,14 @@ def descobrir(rod: Rodizio, f: dict) -> None:
         if not grupo:
             continue
         grupo.sort(key=lambda kv: -max(x["views"] for x in kv[1]))
-        linhas += [f"## {nome}", "", "| Criador | Seguidores | Vídeos que apareceram | Melhor vídeo (views) | Link |", "|---|---|---|---|---|"]
+        seg_col = rede == "tiktok"
+        linhas += [f"## {nome}", "", "| Criador |" + (" Seguidores |" if seg_col else "") + " Vídeos que apareceram | Melhor vídeo (views) | Texto do melhor vídeo | Link |",
+                   "|---|" + ("---|" if seg_col else "") + "---|---|---|---|"]
         for c, vs in grupo[:20]:
             melhor = max(vs, key=lambda x: x["views"])
-            seg = mil(melhor.get("seguidores")) if melhor.get("seguidores") else "?"
-            linhas.append(f"| @{c} | {seg} | {len(vs)} | {mil(melhor['views'])} | {melhor['link']} |")
+            texto = (melhor.get("texto") or "").replace("|", "/").replace("\n", " ")[:100]
+            seg = f" {mil(melhor.get('seguidores'))} |" if seg_col else ""
+            linhas.append(f"| @{c} |{seg} {len(vs)} | {mil(melhor['views'])} | {texto} | {melhor['link']} |")
         linhas.append("")
     pasta = BUSCAS / f"{date.today().isoformat()}-descobrir"
     pasta.mkdir(parents=True, exist_ok=True)
@@ -154,12 +159,13 @@ def main():
         if criadores:
             print("Instagram, criadores de referência:", flush=True)
             destaques_ig, resumo = instagram(rod, criadores)
-    print("TikTok, palavras da ficha:", flush=True)
+    print("TikTok, palavras da ficha:", flush=True)  # cada palavra leva de 10 a 40 segundos
     destaques_tt = tiktok(rod, f, 30 if a.modo == "semanal" else 7)
 
     no_banco = links_no_banco()
     todos = sorted(destaques_ig, key=lambda v: -v["vezes"]) + sorted(destaques_tt, key=lambda v: -v["vezes"])
-    por_vezes = sorted(todos, key=lambda v: -v["vezes"])
+    # As duas medidas têm escalas diferentes: cada rede é ordenada à parte, o Instagram primeiro.
+    por_vezes = todos
     for v in por_vezes[:MAX_CAPAS]:
         v["capa"] = baixar_capa(v)
     for v in todos:
@@ -181,11 +187,11 @@ def main():
     if a.modo == "semanal":
         L += [f"## Instagram: Reels dos últimos {DIAS_SEMANAL} dias com {VEZES_MINIMO} vez a média do criador ou mais", "",
               "Vezes = visualizações ÷ mediana do criador nos últimos 30 dias.", "",
-              "| Vezes | Views | Criador | Média dele | Data | Coment. | Duração | Já no banco | Texto | Link |", "|---|---|---|---|---|---|---|---|---|---|"]
+              "| Vezes | Views | Criador | Mediana dele | Data | Coment. | Duração | Já no banco | Texto | Link |", "|---|---|---|---|---|---|---|---|---|---|"]
         for v in sorted(destaques_ig, key=lambda v: -v["vezes"]):
             texto = v["texto"].replace("|", "/").replace("\n", " ")[:90]
             L.append(f"| {v['vezes']} | {mil(v['views'])} | @{v['criador']} | {mil(v['mediana'])} | {v['data']} | {v['comentarios']} | {v['duracao']} s | {'sim' if v['no_banco'] else ''} | {texto} | {v['link']} |")
-        L += ["", "| Criador | Reels lidos | Média | Erro |", "|---|---|---|---|"]
+        L += ["", "| Criador | Reels lidos | Mediana | Erro |", "|---|---|---|---|"]
         L += [f"| @{c} | {n} | {mil(m)} | {e} |" for c, n, m, e in resumo]
         L.append("")
     L += [f"## TikTok: vídeos que foram além do tamanho do perfil ({'30' if a.modo == 'semanal' else '7'} dias)", "",

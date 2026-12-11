@@ -12,6 +12,7 @@ from pathlib import Path
 from comum import BUSCAS, DADOS, ler_json
 
 PASTA = DADOS / "transcricoes"
+QUADROS = DADOS / "quadros"
 
 
 def videos_das_buscas() -> dict:
@@ -36,6 +37,32 @@ def baixar(v: dict, destino: Path) -> bool:
     r = subprocess.run([sys.executable, "-m", "yt_dlp", "-q", "--no-warnings", "-f", "mp4/best", "-o", str(destino), v["link"]],
                        capture_output=True, text=True)
     return r.returncode == 0 and destino.exists()
+
+
+def falado(partes, info) -> bool:
+    """Música vira "letra" no Whisper, e confiante. O que separa é quanto do vídeo tem voz:
+    medido em 2026-12-10, vídeo só de música fica entre 2% e 25%, vídeo falado passa de 80%."""
+    voz = sum(p.end - p.start for p in partes)
+    cobertura = voz / (info.duration or 1)
+    return info.language_probability >= 0.7 and 0.3 <= cobertura <= 1.2
+
+
+def quadros(mp4: Path, nome: str) -> list[str]:
+    """4 quadros do vídeo, para ler o texto que aparece na tela quando quase não há fala."""
+    import av
+    QUADROS.mkdir(parents=True, exist_ok=True)
+    saida = []
+    with av.open(str(mp4)) as c:
+        s = c.streams.video[0]
+        dur = float(c.duration or 0) / av.time_base
+        for n, frac in enumerate((0.1, 0.35, 0.6, 0.85), 1):
+            c.seek(int(dur * frac / s.time_base), stream=s)
+            for f in c.decode(s):
+                arq = QUADROS / f"{nome}-{n}.jpg"
+                f.to_image().save(arq, quality=80)
+                saida.append(str(arq.relative_to(DADOS.parent)))
+                break
+    return saida
 
 
 def modelo():
@@ -71,9 +98,14 @@ def main():
                 if m is None:
                     print("Carregando o modelo de transcrição (na primeira vez ele é baixado)...", flush=True)
                     m = modelo()
-                partes, _ = m.transcribe(str(mp4), vad_filter=True)
+                partes, info = m.transcribe(str(mp4), vad_filter=True)
+                partes = list(partes)
                 texto = " ".join(p.text.strip() for p in partes).strip()
-            txt.write_text(texto or "(sem fala)", encoding="utf-8")
+                if not partes or not falado(partes, info):
+                    fotos = quadros(mp4, f"{v['rede']}-{i}")
+                    texto = ("(Quase sem fala: o vídeo é música ou texto na tela. Leia os quadros: "
+                             + ", ".join(fotos) + ")" + (f"\nO que se ouviu, provavelmente letra de música: {texto}" if texto else ""))
+            txt.write_text(texto, encoding="utf-8")
         print(f"== {i} (@{v['criador']}, {v['link']})\n{txt.read_text(encoding='utf-8')}\n", flush=True)
 
 

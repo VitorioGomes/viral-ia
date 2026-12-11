@@ -6,6 +6,9 @@
 - Esquete, meme ou vídeo que só funciona por causa da pessoa que aparece nele: o carisma do
   criador não se modela.
 - Polêmica vazia, fofoca e vídeo que depende de uma piada interna do criador.
+- Anúncio e publi: vídeo com "#publi", "parceria paga", "anúncio" ou de perfil de marca. A
+  visualização foi comprada, não conquistada. A busca já tira os anúncios do TikTok que vêm
+  marcados, mas publi de criador não vem marcada.
 - O que já está no banco, em qualquer status. O ranking marca esses vídeos com "Já no banco".
 - O assunto genérico, que qualquer perfil do nicho poderia postar igual ("5 dicas de…" sem nada
   de novo).
