@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.*
+
+# Os seus dados: ficha, assuntos, buscas, capas e transcrições. Nada disto volta para o repositório.
+dados/
