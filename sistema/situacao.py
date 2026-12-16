@@ -4,7 +4,8 @@
 """
 import importlib.util, sys
 
-from comum import ASSUNTOS, DADOS, FICHA, chaves, estado_servicos, ler_json
+from comum import ASSUNTOS, DADOS, FICHA, chaves, dias_desde, estado_servicos, ler_json, ultima
+from pasta import roteiro
 
 
 def main():
@@ -17,7 +18,9 @@ def main():
         e = est.get(s) or {}
         extra = ""
         if e.get("creditos") is not None:
-            extra = f", {e['creditos']} créditos na última busca"
+            extra = f", {e['creditos']} créditos"
+        if e.get("saldo_usd"):
+            extra = f", US$ {e['saldo_usd']:.2f} de crédito, renova em {e.get('renova_em')}"
         if e.get("bloqueado_ate"):
             extra = f", sem crédito até {e['bloqueado_ate']}"
         print(f"{rotulo}: {'chave ok' if s in k else 'sem chave'}{extra}")
@@ -37,6 +40,12 @@ def main():
         print("Assuntos: nenhum")
     u = ler_json(DADOS / "ultima-busca.json", None)
     print(f"Última busca: {u['modo']} em {u['quando'].replace('T', ' ')}, {len(u['videos'])} vídeos" if u else "Última busca: nenhuma")
+    d = dias_desde(ultima("descobrir"))
+    if f and (d is None or d >= 30):
+        print("Criadores: a lista não é revista há mais de um mês (buscar.py descobrir)")
+    print(f"Pasta preparada: {ok((DADOS / 'pasta.json').exists())}")
+    r = roteiro()
+    print(f"Roteiro: escreva pelo guia {r['guia']}\n  aprovados em {r['aprovados']}\n  correções da pessoa em {r['correcoes']}")
 
 
 if __name__ == "__main__":

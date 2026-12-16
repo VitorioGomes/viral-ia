@@ -1,5 +1,5 @@
 """O que todos os comandos usam: pastas, chaves, ficha e os números que ficam guardados."""
-import json, re, sys
+import json, re, sys, threading
 from datetime import date
 from pathlib import Path
 
@@ -65,11 +65,25 @@ def estado_servicos() -> dict:
     return ler_json(SERVICOS, {})
 
 
+_trava = threading.Lock()
+
+
 def anotar_servico(servico: str, **campos) -> None:
-    est = estado_servicos()
-    est.setdefault(servico, {}).update(campos, atualizado=date.today().isoformat())
-    gravar_json(SERVICOS, est)
+    with _trava:  # a busca lê várias palavras ao mesmo tempo
+        est = estado_servicos()
+        est.setdefault(servico, {}).update(campos, atualizado=date.today().isoformat())
+        gravar_json(SERVICOS, est)
 
 
 def id_seguro(texto: str) -> str:
     return re.sub(r"[^\w-]+", "-", str(texto)).strip("-")[:80]
+
+
+def ultima(modo: str) -> str | None:
+    """O dia da última busca desse modo, pelo nome da pasta dela."""
+    dias = sorted(p.name[:10] for p in BUSCAS.glob(f"*-{modo}") if p.is_dir())
+    return dias[-1] if dias else None
+
+
+def dias_desde(dia: str | None) -> int | None:
+    return (date.today() - date.fromisoformat(dia)).days if dia else None

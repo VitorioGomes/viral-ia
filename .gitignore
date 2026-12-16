@@ -6,3 +6,6 @@ __pycache__/
 
 # Os seus dados: ficha, assuntos, buscas, capas e transcrições. Nada disto volta para o repositório.
 dados/
+
+# Os seus roteiros, quando você abre a IA direto nesta pasta
+roteiros/

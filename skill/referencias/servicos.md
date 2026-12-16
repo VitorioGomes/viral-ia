@@ -1,18 +1,17 @@
 # Os serviços de busca
 
-A busca usa dois serviços para ler o Instagram e o TikTok, e a pessoa pode ter os dois. Quando o
-crédito de um acaba, a busca passa sozinha para o outro e avisa.
+O **ScrapeCreators é o principal**, e o **Apify é a reserva**. Quando o crédito do primeiro acaba, a
+busca passa sozinha para o outro e avisa.
 
 | | ScrapeCreators | Apify |
 |---|---|---|
-| Conta nova | 100 créditos, sem cartão | Crédito grátis todo mês, sem cartão |
+| Conta nova | 100 créditos, sem cartão | US$ 5 de crédito grátis todo mês, sem cartão |
 | Crédito extra grátis | Até 1.200, pelo painel (veja abaixo) | Não tem |
-| Depois do grátis | Pacotes de crédito, pagos uma vez, que não vencem | Plano pago, ou espera o mês seguinte |
-| Faz | Tudo, inclusive descobrir criadores pelo Instagram | Busca semanal e radar. Para descobrir criadores, só pelo TikTok |
+| Depois do grátis | Pacotes de crédito, pagos uma vez, que não vencem | Plano pago, ou espera o crédito renovar |
+| Faz | Tudo | O Instagram. O TikTok fica de fora, para o crédito render |
 
-**Na busca, o ScrapeCreators vai primeiro.** No mês em que o grátis do Apify acaba, a busca fica só
-com o ScrapeCreators até o mês virar. Os preços e o crédito grátis são dos sites e podem mudar.
-Na dúvida, confira na página de preços de cada um.
+Os preços e o crédito grátis são dos sites e podem mudar. Na dúvida, confira na página de preços de
+cada um.
 
 ## ScrapeCreators
 
@@ -31,12 +30,18 @@ python sistema/chave.py scrapecreators A_CHAVE
 
 O comando confere a chave, mostra o saldo e grava no `.env`. Depois disso, não repita a chave.
 
-**Quanto gasta:** 1 crédito por página de resultado.
+**Quanto gasta** (medido em dezembro de 2026, com 8 palavras e 10 criadores):
 
-- A busca semanal gasta até 3 créditos por criador e 1 por palavra. Com 10 criadores e 8
-  palavras, são uns 38 créditos.
-- O radar gasta 1 crédito por palavra.
-- Repetir a mesma busca no mesmo dia não gasta nada.
+| Busca | Créditos |
+|---|---|
+| Completa, uma por semana | uns 55 |
+| Rápida | uns 30 |
+| Procurar criadores, uma por mês | até 32 |
+| Testar palavras | 1 por palavra boa; a fraca não gasta |
+
+O primeiro dia inteiro (testar palavras, criadores e a primeira busca) gastou 76 créditos num teste.
+Com os 1.300 créditos grátis, dá para uns 5 meses de busca semanal. Só com os 100 da conta nova, dá
+para o primeiro dia e quase mais nada: por isso os extras importam. Repetir a mesma busca no mesmo dia não gasta nada.
 
 Avise quando o saldo ficar abaixo de 100.
 
@@ -56,14 +61,18 @@ python sistema/chave.py apify O_TOKEN
 
 O comando confere o token, mostra a conta e o plano e grava no `.env`.
 
-**Como gasta:** o Apify cobra por resultado lido (cada Reel ou vídeo), descontado do crédito grátis
-do mês. Ficha com muitos criadores gasta mais. Quando o crédito do mês acaba, o Apify bloqueia até
-o mês seguinte. A busca anota isso e não tenta de novo até a data.
+**Quanto gasta:** o Apify cobra por resultado lido, descontado do crédito grátis do mês. Uma busca
+completa gasta uns US$ 1,30, então o crédito do mês dá para umas 3. Ficha com mais criadores ou mais
+palavras gasta mais.
+
+**O crédito renova num dia próprio de cada conta**, que pode não ser o dia 1º. A busca anota o
+saldo e esse dia, e `python sistema/situacao.py` mostra os dois. Quando o saldo não dá para mais uma
+leitura, a busca para de usar o Apify e volta sozinha depois da renovação.
 
 ## Quando os dois acabam
 
 A busca para e avisa. A pessoa tem três caminhos:
 
-- esperar o mês virar, para o Apify voltar;
+- esperar o crédito do Apify renovar, no dia que a busca mostra;
 - comprar crédito no ScrapeCreators;
 - diminuir a ficha (menos criadores ou menos palavras), para gastar menos por busca.

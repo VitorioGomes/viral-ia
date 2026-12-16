@@ -7,7 +7,7 @@ Cada um devolve os vídeos no mesmo formato, para o resto do sistema não saber 
 Quando o crédito de um acaba, ele levanta SemCredito, e a busca passa para o outro.
 As respostas ficam guardadas por 12 horas em dados/cache: repetir a busca no mesmo dia não gasta.
 """
-import hashlib, json, time, urllib.error, urllib.parse, urllib.request
+import hashlib, json, re, threading, time, urllib.error, urllib.parse, urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from comum import DADOS, anotar_servico
@@ -24,6 +24,10 @@ class SemCredito(Exception):
 
 class ErroServico(Exception):
     pass
+
+
+class SemPagina(ErroServico):
+    """O Instagram não tem página de populares para essa palavra."""
 
 
 def _guardado(chave: dict):
@@ -46,6 +50,33 @@ def _data(ts) -> str:
     return ""
 
 
+_LETRAS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+
+def data_do_reel(codigo: str) -> str:
+    """O dia em que o Reel foi postado, calculado pelo código do link. A busca de populares não manda a data."""
+    n = 0
+    try:
+        for c in codigo[:11]:
+            n = n * 64 + _LETRAS.index(c)
+    except ValueError:
+        return ""
+    return datetime.fromtimestamp(((n >> 23) + 1314220021721) / 1000, timezone.utc).date().isoformat()
+
+
+def _reel(codigo: str, criador, views, texto, video_url, capa_url, **mais) -> dict:
+    return {"rede": "instagram", "id": codigo, "criador": criador, "seguidores": None,
+            "link": f"https://www.instagram.com/reel/{codigo}/", "data": data_do_reel(codigo),
+            "views": views or 0, "curtidas": 0, "comentarios": 0, "envios": 0, "salvos": 0, "duracao": 0,
+            "texto": (texto or "")[:1500], "video_url": video_url, "capa_url": capa_url, **mais}
+
+
+def _texto(t) -> str:
+    """O leitor do TikTok às vezes manda o emoji escrito como código (\\ud83c\\udf57)."""
+    t = re.sub(r"\\u([0-9a-fA-F]{4})", lambda m: chr(int(m.group(1), 16)), t or "")
+    return t.encode("utf-16", "surrogatepass").decode("utf-16", "ignore")
+
+
 def _primeiro(lista):
     return lista[0] if lista else None
 
@@ -64,6 +95,7 @@ class ScrapeCreators:
 
     def __init__(self, chave: str):
         self.chave = chave
+        self.sugeridos: dict[str, list] = {}  # o que o Instagram sugere para cada palavra
 
     def _pedir(self, caminho: str, q: dict) -> dict:
         nome, d = _guardado({"s": self.nome, "c": caminho, "q": q})
@@ -78,17 +110,23 @@ class ScrapeCreators:
             if e.code == 402:
                 anotar_servico(self.nome, creditos=0)
                 raise SemCredito(self.nome, "Os créditos acabaram.")
+            if e.code == 404 and "popular" in caminho:
+                raise SemPagina("o Instagram não tem página de populares para esta palavra")
+            if e.code == 404 and "user/reels" in caminho:
+                raise ErroServico("perfil não encontrado: confira o @")
             if e.code in (401, 403):
                 raise ErroServico(f"ScrapeCreators recusou a chave (HTTP {e.code}). Confira a chave no .env.")
             raise ErroServico(f"ScrapeCreators HTTP {e.code}: {corpo}")
         except urllib.error.URLError as e:
             raise ErroServico(f"Sem conexão com o ScrapeCreators: {e.reason}")
+        except TimeoutError:
+            raise ErroServico("O ScrapeCreators demorou demais para responder. Tente de novo.")
         if d.get("credits_remaining") is not None:
             anotar_servico(self.nome, creditos=d["credits_remaining"])
         _guardar(nome, d)
         return d
 
-    def reels_do_criador(self, criador: str, dias: int, paginas: int = 3) -> list[dict]:
+    def reels_do_criador(self, criador: str, dias: int, paginas: int = 1) -> list[dict]:
         limite = (date.today() - timedelta(days=dias)).isoformat()
         saida, max_id = [], None
         for _ in range(paginas):
@@ -104,14 +142,14 @@ class ScrapeCreators:
                     "criador": criador,
                     "seguidores": None,
                     "link": f"https://www.instagram.com/reel/{m.get('code')}/",
-                    "data": _data(m.get("taken_at")),
+                    "data": _data(m.get("taken_at")) or data_do_reel(m.get("code") or ""),
                     "views": m.get("play_count") or m.get("view_count") or 0,
                     "curtidas": m.get("like_count") or 0,
                     "comentarios": m.get("comment_count") or 0,
                     "envios": m.get("reshare_count") or 0,
                     "salvos": 0,
                     "duracao": round(m.get("video_duration") or 0),
-                    "texto": ((m.get("caption") or {}).get("text") or "")[:300],
+                    "texto": ((m.get("caption") or {}).get("text") or "")[:1500],
                     "video_url": (_primeiro(m.get("video_versions") or []) or {}).get("url"),
                     "capa_url": (_primeiro((m.get("image_versions2") or {}).get("candidates") or []) or {}).get("url"),
                 })
@@ -144,38 +182,55 @@ class ScrapeCreators:
                 "envios": st.get("share_count") or 0,
                 "salvos": st.get("collect_count") or 0,
                 "duracao": round((video.get("duration") or 0) / 1000),
-                "texto": (v.get("desc") or "")[:300],
+                "texto": (v.get("desc") or "")[:1500],
                 "video_url": _primeiro((video.get("play_addr") or {}).get("url_list") or []),
                 "capa_url": _imagem((video.get("cover") or {}).get("url_list") or [], (video.get("origin_cover") or {}).get("url_list") or []),
             })
         return saida
 
-    def reels_palavra(self, palavra: str, dias: int) -> list[dict]:
-        """Reels do Instagram por palavra. Serve para descobrir criadores quando a ficha é montada."""
-        periodo = "last-week" if dias <= 7 else "last-month" if dias <= 31 else "last-year"
-        d = self._pedir("/v2/instagram/reels/search", {"query": palavra, "date_posted": periodo, "page": 1})
-        saida = []
-        for r in d.get("reels") or []:
-            if not r.get("shortcode"):
-                continue
-            saida.append({
-                "rede": "instagram",
-                "id": r["shortcode"],
-                "criador": (r.get("owner") or {}).get("username"),
-                "seguidores": (r.get("owner") or {}).get("follower_count"),
-                "link": f"https://www.instagram.com/reel/{r['shortcode']}/",
-                "data": _data(r.get("taken_at")),
-                "views": r.get("video_view_count") or r.get("video_play_count") or 0,
-                "curtidas": r.get("like_count") or 0,
-                "comentarios": r.get("comment_count") or 0,
-                "envios": 0,
-                "salvos": 0,
-                "duracao": round(r.get("video_duration") or 0),
-                "texto": (r.get("caption") or "")[:300],
-                "video_url": r.get("video_url"),
-                "capa_url": r.get("thumbnail_src") or r.get("display_url"),
-            })
+    def populares(self, palavra: str, paginas: int) -> list[dict]:
+        """Os Reels populares de um assunto, de qualquer perfil e de qualquer data, com as visualizações reais."""
+        saida, cursor = [], None
+        for _ in range(paginas):
+            q = {"query": palavra}
+            if cursor:
+                q["cursor"] = cursor
+            d = self._pedir("/v1/instagram/search/popular", q)
+            if not cursor:
+                self.sugeridos[palavra] = d.get("suggested_terms") or []
+            for r in d.get("posts") or []:
+                if r.get("shortcode") and r.get("video_url"):
+                    saida.append(_reel(r["shortcode"], (r.get("owner") or {}).get("username"), r.get("play_count"),
+                                       r.get("caption"), r["video_url"], r.get("display_url")))
+            cursor = d.get("cursor")
+            if not d.get("has_more") or not cursor:
+                break
         return saida
+
+    def recentes(self, palavra: str, regiao: str, dias: int, paginas: int = 1) -> list[dict]:
+        """Os Reels recentes de um assunto. As visualizações vêm menores que as reais: numero_real() corrige."""
+        q = {"query": palavra, "date_posted": "last-week" if dias <= 7 else "last-month"}
+        if regiao == "BR":
+            q |= {"region": "BR", "language": "pt"}
+        achados = []
+        for n in range(1, paginas + 1):
+            pagina = self._pedir("/v2/instagram/reels/search", {**q, "page": n}).get("reels") or []
+            achados += pagina
+            if len(pagina) < 10:
+                break
+        return [_reel(r["shortcode"], (r.get("owner") or {}).get("username"), r.get("video_view_count") or r.get("video_play_count"),
+                      r.get("caption"), r.get("video_url"), r.get("thumbnail_src") or r.get("display_url"),
+                      comentarios=r.get("comment_count") or 0, curtidas=r.get("like_count") or 0,
+                      duracao=round(r.get("video_duration") or 0), aproximado=True)
+                for r in achados if r.get("shortcode")]
+
+    def numero_real(self, v: dict) -> None:
+        """Troca as visualizações aproximadas pelas reais."""
+        d = self._pedir("/v1/instagram/post", {"url": v["link"]})
+        m = (d.get("data") or {}).get("xdt_shortcode_media") or {}
+        if m.get("video_play_count"):
+            v["views"] = m["video_play_count"]
+            v.pop("aproximado", None)
 
 
 # ---------------------------------------------------------------- Apify
@@ -183,14 +238,36 @@ class ScrapeCreators:
 class Apify:
     nome = "apify"
     BASE = "https://api.apify.com/v2/acts"
+    MINIMO = 0.5  # US$: abaixo disso o leitor do TikTok nem começa
 
     def __init__(self, chave: str):
         self.chave = chave
+
+    def saldo(self) -> tuple[float, str] | None:
+        """Quanto resta do crédito do mês, em dólar, e o dia em que ele renova (cada conta tem o seu)."""
+        req = urllib.request.Request("https://api.apify.com/v2/users/me/limits", headers={"Authorization": f"Bearer {self.chave}"})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                d = json.load(r)["data"]
+            resta = d["limits"]["maxMonthlyUsageUsd"] - d["current"]["monthlyUsageUsd"]
+            fim = date.fromisoformat(d["monthlyUsageCycle"]["endAt"][:10])
+            return round(resta, 2), (fim + timedelta(days=1)).isoformat()
+        except (OSError, KeyError, TypeError, ValueError):
+            return None
+
+    def _sem_credito(self, volta: str) -> SemCredito:
+        anotar_servico(self.nome, saldo_usd=0, bloqueado_ate=volta)
+        return SemCredito(self.nome, f"O crédito grátis do mês acabou; volta em {volta}.")
 
     def _rodar(self, ator: str, entrada: dict) -> list:
         nome, d = _guardado({"s": self.nome, "a": ator, "e": entrada})
         if d is not None:
             return d
+        saldo = self.saldo()
+        if saldo:
+            if saldo[0] < self.MINIMO:
+                raise self._sem_credito(saldo[1])
+            anotar_servico(self.nome, saldo_usd=saldo[0], renova_em=saldo[1])
         url = f"{self.BASE}/{ator}/run-sync-get-dataset-items?{urllib.parse.urlencode({'token': self.chave, 'timeout': 280})}"
         req = urllib.request.Request(url, data=json.dumps(entrada).encode(), headers={"Content-Type": "application/json"}, method="POST")
         try:
@@ -198,25 +275,23 @@ class Apify:
                 d = json.load(r)
         except urllib.error.HTTPError as e:
             corpo = e.read().decode("utf-8", "replace")[:400]
-            baixo = corpo.lower()
-            if e.code == 402 or any(p in baixo for p in ("usage", "limit", "credit", "insufficient", "payment")):
-                # No plano grátis, o Apify bloqueia até o próximo mês.
-                hoje = date.today()
-                proximo = (hoje.replace(day=1) + timedelta(days=32)).replace(day=1)
-                anotar_servico(self.nome, bloqueado_ate=proximo.isoformat())
-                raise SemCredito(self.nome, f"O crédito grátis do mês acabou; volta em {proximo.isoformat()}.")
+            if "monthly" in corpo.lower() and "usage" in corpo.lower():
+                # Sem saber o dia da renovação, tenta de novo amanhã.
+                raise self._sem_credito(saldo[1] if saldo else (date.today() + timedelta(days=1)).isoformat())
             if e.code == 401:
                 raise ErroServico("O Apify recusou o token (HTTP 401). Confira o token no .env.")
             raise ErroServico(f"Apify HTTP {e.code}: {corpo}")
         except urllib.error.URLError as e:
             raise ErroServico(f"Sem conexão com o Apify: {e.reason}")
+        except TimeoutError:
+            raise ErroServico("O Apify demorou demais para responder. Tente de novo.")
         if isinstance(d, dict) and d.get("error"):
             raise ErroServico(f"Apify: {d['error']}")
         anotar_servico(self.nome, bloqueado_ate=None)
         _guardar(nome, d)
         return d
 
-    def reels_do_criador(self, criador: str, dias: int, paginas: int = 3) -> list[dict]:
+    def reels_do_criador(self, criador: str, dias: int, paginas: int = 1) -> list[dict]:
         itens = self._rodar("apify~instagram-reel-scraper", {
             "username": [criador],
             "resultsLimit": 12 * paginas,
@@ -234,14 +309,14 @@ class Apify:
                 "criador": m.get("ownerUsername") or criador,
                 "seguidores": None,
                 "link": f"https://www.instagram.com/reel/{codigo}/",
-                "data": _data(m.get("timestamp")),
+                "data": _data(m.get("timestamp")) or data_do_reel(codigo),
                 "views": m.get("videoPlayCount") or m.get("videoViewCount") or 0,
                 "curtidas": m.get("likesCount") or 0,
                 "comentarios": m.get("commentsCount") or 0,
                 "envios": m.get("sharesCount") or 0,
                 "salvos": 0,
                 "duracao": round(m.get("videoDuration") or 0),
-                "texto": (m.get("caption") or "")[:300],
+                "texto": (m.get("caption") or "")[:1500],
                 "video_url": m.get("videoUrl"),
                 "capa_url": m.get("displayUrl"),
             })
@@ -250,13 +325,14 @@ class Apify:
     def tiktok_palavra(self, palavra: str, regiao: str, dias: int) -> list[dict]:
         itens = self._rodar("clockworks~tiktok-scraper", {
             "searchQueries": [palavra],
-            "resultsPerPage": 30,
+            "resultsPerPage": 15,
+            # O filtro custa um pouco por vídeo, mas sem ele quase tudo vem antigo e o crédito se perde.
+            "videoSearchDateFilter": "PAST_24_HOURS" if dias <= 1 else "PAST_WEEK" if dias <= 7 else "PAST_MONTH",
             "shouldDownloadVideos": False,
             "shouldDownloadCovers": False,
             "shouldDownloadSubtitles": False,
             "shouldDownloadSlideshowImages": False,
         })
-        # O filtro de data do Apify é cobrado à parte: a data é filtrada aqui.
         desde = (date.today() - timedelta(days=dias)).isoformat()
         saida = []
         for v in itens:
@@ -277,14 +353,31 @@ class Apify:
                 "envios": v.get("shareCount") or 0,
                 "salvos": v.get("collectCount") or 0,
                 "duracao": round(meta.get("duration") or 0),
-                "texto": (v.get("text") or "")[:300],
+                "texto": _texto(v.get("text"))[:1500],
                 "video_url": None,
                 "capa_url": meta.get("coverUrl") or meta.get("originalCoverUrl"),
             })
         return saida
 
-    def reels_palavra(self, palavra: str, dias: int) -> list[dict]:
-        raise ErroServico("A busca de Reels por palavra só existe no ScrapeCreators.")
+    def populares(self, palavra: str, paginas: int) -> list[dict]:
+        itens = self._rodar("apify~instagram-search-scraper", {
+            "search": palavra,
+            "searchType": "popular",
+            "searchLimit": min(10 * paginas, 40),
+        })
+        if itens and itens[0].get("error") == "no_items":
+            raise SemPagina("o Instagram não tem página de populares para esta palavra")
+        return [_reel(r["shortCode"], r.get("ownerUsername"), r.get("videoPlayCount"), r.get("caption"), r["videoUrl"],
+                      r.get("displayUrl"), comentarios=r.get("commentsCount") or 0, curtidas=max(r.get("likesCount") or 0, 0),
+                      duracao=round(r.get("videoDuration") or 0))
+                for r in itens if r.get("shortCode") and r.get("videoUrl")]
+
+    # O Apify não tem busca por período: os recentes dele já vêm entre os populares.
+    def recentes(self, palavra: str, regiao: str, dias: int, paginas: int = 1) -> list[dict]:
+        return []
+
+    def numero_real(self, v: dict) -> None:
+        pass
 
 
 def servicos_ativos() -> list:
@@ -308,15 +401,31 @@ class Rodizio:
         if not self.lista:
             raise SystemExit("Nenhum serviço com crédito. Coloque a chave do ScrapeCreators ou do Apify no .env (ver skill/referencias/servicos.md).")
         self.usados = set()
+        self.trava = threading.Lock()
 
-    def chamar(self, metodo: str, *args, **kw) -> list[dict]:
+    def atualizar_saldo(self) -> None:
+        """Depois da busca, anota quanto sobrou no Apify. O ScrapeCreators já informa a cada leitura."""
+        for s in self.lista:
+            if s.nome == "apify" and (saldo := s.saldo()):
+                anotar_servico("apify", saldo_usd=saldo[0], renova_em=saldo[1])
+
+    @property
+    def atual(self) -> str:
+        return self.lista[0].nome if self.lista else ""
+
+    def chamar(self, metodo: str, *args, **kw):
         while self.lista:
-            s = self.lista[0]
+            try:
+                s = self.lista[0]
+            except IndexError:
+                break
             try:
                 r = getattr(s, metodo)(*args, **kw)
                 self.usados.add(s.nome)
                 return r
             except SemCredito as e:
-                print(f"  {e} Passando para o próximo serviço.", flush=True)
-                self.lista.pop(0)
+                with self.trava:  # outra leitura ao mesmo tempo pode já ter trocado
+                    if self.lista and self.lista[0] is s:
+                        print(f"  {e} Passando para o próximo serviço.", flush=True)
+                        self.lista.pop(0)
         raise SystemExit("Os créditos dos serviços acabaram. Veja skill/referencias/servicos.md.")

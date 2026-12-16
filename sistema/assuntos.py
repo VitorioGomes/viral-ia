@@ -17,7 +17,7 @@ from comum import ASSUNTOS, gravar_json, ler_json
 from transcrever import videos_das_buscas
 
 STATUS = ["Proposto", "Escolhido", "Usado", "Descartado"]
-CAMPOS_ORIGEM = ("rede", "id", "criador", "seguidores", "link", "data", "views", "vezes", "mediana", "capa", "busca")
+CAMPOS_ORIGEM = ("rede", "id", "criador", "seguidores", "link", "data", "views", "vezes", "mediana", "capa", "busca", "fonte")
 
 
 def banco() -> list[dict]:
@@ -91,7 +91,7 @@ def main():
                 continue
             o = a["origem"]
             print(f"{a['id']:>4}  {a['status']:<10} {'URGENTE ' if a.get('urgente') else ''}{a['titulo']}  "
-                  f"(@{o.get('criador')}, {o.get('vezes')}x, {o.get('link')})")
+                  f"(@{o.get('criador')}, {o.get('views'):,} views, {o.get('link')})")
     elif cmd == "status":
         a = mudar_status(int(sys.argv[2]), sys.argv[3], " ".join(sys.argv[4:]))
         print(f"{a['id']}: {a['titulo']} -> {a['status']}")

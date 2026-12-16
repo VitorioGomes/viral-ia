@@ -62,8 +62,7 @@
   .titulo { font-weight: 700; line-height: 1.3; }
   .meta { color: var(--suave); font-size: 13px; }
   .legenda { color: var(--suave); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-  .secao { font-size: 17px; margin: 26px 0 2px; }
-  .nota { color: var(--suave); font-size: 13px; margin-bottom: 14px; }
+  .secao { font-size: 17px; margin: 30px 0 14px; }
   .vazio { color: var(--suave); padding: 60px 0; text-align: center; }
 
   .fundo-painel { position: fixed; inset: 0; background: rgba(0,0,0,.28); z-index: 10; display: none; }
@@ -120,7 +119,14 @@ function mil(n) {
   if (n >= 1e3) return Math.round(n / 1e3) + " mil";
   return String(n);
 }
-const vezes = v => String(v ?? 0).replace(".", ",") + "x";
+const vezes = v => v ? String(v).replace(".", ",") + "x" : "";
+function dias(d) {
+  const n = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d + "T00:00")) / 864e5);
+  if (!d || isNaN(n)) return "";
+  if (n <= 0) return "hoje";
+  if (n === 1) return "ontem";
+  return n < 60 ? `há ${n} dias` : `há ${Math.round(n / 30)} meses`;
+}
 const rede = r => r === "tiktok" ? "TikTok" : "Instagram";
 const capa = c => c ? `style="background-image:url('/capas/${encodeURIComponent(c)}')"` : "";
 
@@ -137,7 +143,7 @@ async function carregar() {
 function creditos(s) {
   const partes = [];
   if (s.scrapecreators && s.scrapecreators.creditos != null) partes.push(`ScrapeCreators: ${s.scrapecreators.creditos.toLocaleString("pt-BR")} créditos`);
-  if (s.apify) partes.push(s.apify.bloqueado_ate ? `Apify: volta em ${s.apify.bloqueado_ate.split("-").reverse().join("/")}` : "Apify: ativo");
+  if (s.apify) partes.push(s.apify.bloqueado_ate ? `Apify: volta em ${s.apify.bloqueado_ate.split("-").reverse().join("/")}` : s.apify.saldo_usd ? `Apify: US$ ${s.apify.saldo_usd.toFixed(2).replace(".", ",")}` : "Apify: ativo");
   return partes.join(" · ");
 }
 
@@ -158,16 +164,16 @@ function telaAssuntos(d) {
     return `<button data-filtro="${s}" class="${estado.filtro === s ? "ativo" : ""}">${nome} ${n}</button>`;
   }).join("");
   const itens = lista.filter(a => a.status === estado.filtro)
-    .sort((a, b) => (b.urgente - a.urgente) || (b.origem.vezes - a.origem.vezes));
+    .sort((a, b) => (b.urgente - a.urgente) || (b.origem.views - a.origem.views));
   const cartoes = itens.map(a => `
     <div class="cartao" data-id="${a.id}">
       <div class="capa" ${capa(a.origem.capa)}>
-        <span class="vezes">${vezes(a.origem.vezes)}</span>
-        ${a.urgente ? '<span class="marcador">Urgente</span>' : ""}
+        <span class="vezes">${mil(a.origem.views)}</span>
+        ${a.urgente ? '<span class="marcador">Subindo agora</span>' : a.origem.fonte === "sempre" ? '<span class="marcador">O ano todo</span>' : ""}
       </div>
       <div class="corpo">
         <div class="titulo">${esc(a.titulo)}</div>
-        <div class="meta">@${esc(a.origem.criador)} · ${mil(a.origem.views)} · ${rede(a.origem.rede)}</div>
+        <div class="meta">@${esc(a.origem.criador)} · ${rede(a.origem.rede)}</div>
       </div>
     </div>`).join("");
   return `<div class="filtros">${filtros}</div>` +
@@ -178,23 +184,23 @@ function telaAlta(d) {
   const b = d.busca;
   if (!b || !b.videos.length) return `<div class="vazio">Nenhuma busca ainda.</div>`;
   const quando = b.quando.replace("T", " às ").split(" às ");
-  const cab = `<div class="filtros"><button class="ativo">Busca ${b.modo === "radar" ? "radar" : "semanal"} de ${quando[0].split("-").reverse().join("/")}</button></div>`;
+  const cab = `<div class="filtros"><button class="ativo">Busca de ${quando[0].split("-").reverse().join("/")}</button></div>`;
   const cartao = v => `
     <a class="cartao" href="${esc(v.link)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">
       <div class="capa" ${capa(v.capa)}>
-        <span class="vezes">${vezes(v.vezes)}</span>
+        <span class="vezes">${mil(v.views)}</span>
         ${v.no_banco ? '<span class="marcador">No banco</span>' : ""}
       </div>
       <div class="corpo">
-        <div class="meta">@${esc(v.criador)} · ${mil(v.views)}${v.busca === "Fora" ? " · de fora" : ""}</div>
+        <div class="meta">@${esc(v.criador)} · ${dias(v.data)}${v.busca === "Fora" ? " · de fora" : ""}</div>
         <div class="legenda">${esc(v.texto)}</div>
       </div>
     </a>`;
-  const bloco = (titulo, nota, lista) => lista.length
-    ? `<h2 class="secao">${titulo}</h2><div class="nota">${nota}</div><div class="grade">${lista.map(cartao).join("")}</div>` : "";
-  const ig = b.videos.filter(v => v.rede === "instagram").sort((x, y) => y.vezes - x.vezes);
-  const tt = b.videos.filter(v => v.rede === "tiktok").sort((x, y) => y.vezes - x.vezes);
-  return cab + bloco("Instagram", "Vezes a mediana do criador", ig) + bloco("TikTok", "Vezes o número de seguidores", tt);
+  const bloco = (titulo, lista) => lista.length
+    ? `<h2 class="secao">${titulo}</h2><div class="grade">${lista.map(cartao).join("")}</div>` : "";
+  const de = fonte => b.videos.filter(v => v.fonte === fonte).sort((x, y) => y.views - x.views);
+  return cab + bloco("Estourou no Instagram", de("assunto")) + bloco("Dos criadores que você acompanha", de("criador"))
+    + bloco("TikTok", de("tiktok")) + bloco("Funciona o ano todo", de("sempre"));
 }
 
 function abrir(id, animar = true) {
@@ -202,9 +208,9 @@ function abrir(id, animar = true) {
   if (!a) return fechar();
   estado.aberto = id;
   const o = a.origem;
-  const media = o.rede === "tiktok"
-    ? `${mil(o.seguidores)} seguidores`
-    : `média de ${mil(o.mediana)}`;
+  const media = !o.vezes ? "" : o.rede === "tiktok"
+    ? ` · ${vezes(o.vezes)} os seguidores`
+    : ` · ${vezes(o.vezes)} a média do criador`;
   const bloco = (t, x) => x ? `<section><h3>${t}</h3><p>${esc(x)}</p></section>` : "";
   const botoes = {
     Proposto: `<button class="principal" data-status="Escolhido">Escolher</button><button data-status="Descartado">Descartar</button>`,
@@ -219,7 +225,7 @@ function abrir(id, animar = true) {
       <div>
         ${a.status !== "Proposto" ? `<span class="status-atual">${a.status}</span>` : ""}
         <h2>${esc(a.titulo)}</h2>
-        <div class="numeros"><b>${vezes(o.vezes)}</b> · ${mil(o.views)} visualizações · ${media}<br>@${esc(o.criador)} · ${rede(o.rede)} · ${(o.data || "").split("-").reverse().join("/")}</div>
+        <div class="numeros"><b>${mil(o.views)}</b> visualizações${media}<br>@${esc(o.criador)} · ${rede(o.rede)} · ${(o.data || "").split("-").reverse().join("/")}</div>
       </div>
     </div>
     ${bloco("Por que deu certo", a.por_que)}
